@@ -1,0 +1,770 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  min-height: 100vh;
+  padding: 20px;
+  color: #333;
+}
+
+.container {
+  max-width: 600px;
+  margin: 0 auto;
+  background: white;
+  border-radius: 20px;
+  padding: 30px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+h1 {
+  text-align: center;
+  margin-bottom: 30px;
+  color: #667eea;
+  font-size: 2em;
+}
+
+h2 {
+  margin-bottom: 20px;
+  color: #764ba2;
+  font-size: 1.5em;
+}
+
+h3 {
+  margin-bottom: 15px;
+  color: #555;
+  font-size: 1.2em;
+}
+
+h4 {
+  margin-bottom: 10px;
+  color: #666;
+  font-size: 1em;
+}
+
+.section {
+  margin-bottom: 30px;
+}
+
+.form-group {
+  margin-bottom: 20px;
+}
+
+label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #555;
+}
+
+input[type="text"] {
+  width: 100%;
+  padding: 12px;
+  border: 2px solid #ddd;
+  border-radius: 8px;
+  font-size: 16px;
+  transition: border-color 0.3s;
+}
+
+input[type="text"]:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.btn {
+  width: 100%;
+  padding: 14px 24px;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s;
+  margin-bottom: 10px;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+}
+
+.btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: #6c757d;
+  color: white;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #5a6268;
+  transform: translateY(-2px);
+}
+
+.btn-vote, .btn-action {
+  background: #28a745;
+  color: white;
+  margin: 5px;
+  width: calc(50% - 10px);
+  display: inline-block;
+}
+
+.btn-vote:hover:not(:disabled), .btn-action:hover:not(:disabled) {
+  background: #218838;
+  transform: translateY(-2px);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.status-message {
+  padding: 12px;
+  border-radius: 8px;
+  margin-top: 15px;
+  text-align: center;
+  font-weight: 500;
+}
+
+.status-message.success {
+  background: #d4edda;
+  color: #155724;
+  border: 1px solid #c3e6cb;
+}
+
+.status-message.error {
+  background: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+}
+
+.players-list {
+  margin: 20px 0;
+}
+
+.player-item {
+  padding: 12px;
+  margin: 8px 0;
+  background: #f8f9fa;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.player-name {
+  font-weight: 600;
+}
+
+.player-role {
+  background: #667eea;
+  color: white;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.role-badge {
+  background: #667eea;
+  color: white;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.role-badge-large {
+  text-align: center;
+  padding: 12px;
+  border-radius: 8px;
+  margin: 15px 0;
+  font-weight: 600;
+  font-size: 1.1em;
+}
+
+.role-mafia {
+  background: #dc3545;
+  color: white;
+}
+
+.role-detective {
+  background: #007bff;
+  color: white;
+}
+
+.role-nurse {
+  background: #28a745;
+  color: white;
+}
+
+.role-civilian {
+  background: #6c757d;
+  color: white;
+}
+
+.phase-indicator {
+  text-align: center;
+  margin-bottom: 30px;
+  padding: 20px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 12px;
+  color: white;
+}
+
+.phase-indicator h2 {
+  color: white;
+  margin-bottom: 10px;
+}
+
+.vote-display {
+  margin: 20px 0;
+  padding: 20px;
+  background: #f8f9fa;
+  border-radius: 12px;
+}
+
+#vote-chart, #player-vote-chart {
+  max-height: 400px;
+  margin-top: 15px;
+}
+
+.voters-list {
+  margin-top: 20px;
+  padding: 15px;
+  background: white;
+  border-radius: 8px;
+}
+
+.voters-list h5 {
+  margin-bottom: 10px;
+  color: #555;
+}
+
+.voter-item {
+  padding: 8px;
+  margin: 5px 0;
+  background: #f8f9fa;
+  border-radius: 5px;
+  font-size: 0.9em;
+}
+
+.current-vote {
+  padding: 10px;
+  margin-bottom: 15px;
+  background: #d4edda;
+  border: 2px solid #28a745;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.btn-vote.voted {
+  background: #28a745;
+  border: 2px solid #218838;
+}
+
+.vote-item {
+  margin: 15px 0;
+}
+
+.vote-name {
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #333;
+}
+
+.vote-bar-container {
+  position: relative;
+  background: #e9ecef;
+  border-radius: 8px;
+  height: 30px;
+  overflow: hidden;
+}
+
+.vote-bar {
+  background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+  height: 100%;
+  transition: width 0.3s ease;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+}
+
+.vote-count {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 600;
+  color: #333;
+  z-index: 1;
+}
+
+.voters {
+  margin-top: 5px;
+  font-size: 0.9em;
+  color: #666;
+  font-style: italic;
+}
+
+.target-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.controls {
+  margin: 20px 0;
+  padding: 20px;
+  background: #f8f9fa;
+  border-radius: 12px;
+}
+
+.summary-section {
+  margin: 20px 0;
+  padding: 30px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 12px;
+  color: white;
+  text-align: center;
+  animation: fadeIn 0.5s ease-in;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.summary-content {
+  max-width: 500px;
+  margin: 0 auto;
+}
+
+.summary-content h2 {
+  color: white;
+  margin-bottom: 20px;
+  font-size: 2em;
+}
+
+#summary-message {
+  font-size: 1.3em;
+  margin-bottom: 15px;
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+#summary-details {
+  font-size: 1.1em;
+  opacity: 0.9;
+  margin-top: 15px;
+}
+
+.detective-result-message {
+  margin-top: 20px;
+  padding: 20px;
+  background: #cfe2ff;
+  border: 2px solid #0d6efd;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.detective-result-message h4 {
+  color: #0d6efd;
+  margin-bottom: 10px;
+}
+
+.investigation-result {
+  font-size: 1.2em;
+  font-weight: 600;
+  margin: 10px 0;
+  color: #333;
+}
+
+.investigation-note {
+  font-size: 0.9em;
+  color: #666;
+  font-style: italic;
+  margin-top: 10px;
+}
+
+.day-summary-banner {
+  padding: 15px;
+  margin-bottom: 20px;
+  background: #fff3cd;
+  border: 2px solid #ffc107;
+  border-radius: 8px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 1.1em;
+  color: #856404;
+}
+
+.game-over-section {
+  padding: 40px 20px;
+  text-align: center;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 12px;
+  color: white;
+  margin: 20px 0;
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.game-over-section h2 {
+  font-size: 3em;
+  margin-bottom: 30px;
+  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+  color: #fff;
+}
+
+#final-roles {
+  margin-top: 40px;
+  text-align: left;
+  max-width: 600px;
+  margin-left: auto;
+  margin-right: auto;
+  width: 100%;
+}
+
+#final-roles h3 {
+  text-align: center;
+  font-size: 1.8em;
+  margin-bottom: 30px;
+  color: #fff;
+  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.final-role-item {
+  background: rgba(255, 255, 255, 0.15) !important;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  transition: transform 0.2s, background 0.2s;
+}
+
+.final-role-item:hover {
+  transform: translateX(5px);
+  background: rgba(255, 255, 255, 0.25) !important;
+}
+
+.dead-section {
+  padding: 40px 20px;
+  text-align: center;
+  background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+  border-radius: 12px;
+  color: white;
+  margin: 20px 0;
+}
+
+.dead-content {
+  max-width: 500px;
+  margin: 0 auto;
+}
+
+.dead-content h2 {
+  font-size: 2.5em;
+  margin-bottom: 20px;
+  color: #e74c3c;
+  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.dead-content p {
+  font-size: 1.2em;
+  line-height: 1.6;
+  margin-bottom: 20px;
+  color: #ecf0f1;
+}
+
+#dead-role-info {
+  margin-top: 30px;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
+}
+
+#dead-role-info p {
+  margin: 0;
+  font-size: 1.1em;
+}
+
+.mafia-vote-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px;
+  margin: 5px 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  transition: all 0.2s;
+}
+
+.mafia-vote-row.selected {
+  background: rgba(220, 53, 69, 0.1);
+  border-color: #dc3545;
+}
+
+.mafia-vote-indicator {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 150px;
+}
+
+.vote-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.vote-marker {
+  background: #dc3545;
+  color: white;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 0.8em;
+  font-weight: 600;
+}
+
+.vote-marker-pending {
+  background: #ffc107;
+  color: #000;
+  font-style: italic;
+}
+
+.vote-marker-submitted {
+  background: #28a745;
+}
+
+.vote-checkmark {
+  color: #28a745;
+  font-size: 1.5em;
+  font-weight: bold;
+  margin-left: 10px;
+}
+
+.results-section {
+  margin: 20px 0;
+  padding: 20px;
+  background: #fff3cd;
+  border-radius: 12px;
+  border: 2px solid #ffc107;
+}
+
+.result-message {
+  padding: 15px;
+  margin: 10px 0;
+  border-radius: 8px;
+  background: white;
+}
+
+.result-message.killed {
+  background: #f8d7da;
+  border: 2px solid #dc3545;
+}
+
+.result-message.protected {
+  background: #d4edda;
+  border: 2px solid #28a745;
+}
+
+.result-message.eliminated {
+  background: #f8d7da;
+  border: 2px solid #dc3545;
+}
+
+.result-message.investigated {
+  background: #cfe2ff;
+  border: 2px solid #0d6efd;
+}
+
+.game-over-section {
+  text-align: center;
+  padding: 30px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 12px;
+  color: white;
+  margin: 20px 0;
+}
+
+.game-over-section h2 {
+  color: white;
+  font-size: 2em;
+  margin-bottom: 20px;
+}
+
+.dead-message {
+  background: #dc3545;
+  color: white;
+  padding: 15px;
+  border-radius: 8px;
+  text-align: center;
+  margin-bottom: 20px;
+  font-weight: 600;
+}
+
+.dead {
+  color: #dc3545;
+  font-size: 1.2em;
+}
+
+.dead-badge {
+  background: #dc3545;
+  color: white;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.alive-badge {
+  background: #28a745;
+  color: white;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.role-config {
+  margin: 20px 0;
+  padding: 20px;
+  background: #f8f9fa;
+  border-radius: 12px;
+}
+
+.config-item {
+  margin: 15px 0;
+}
+
+.config-item label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.config-item input[type="range"] {
+  width: 100%;
+  margin: 10px 0;
+}
+
+.auto-calc {
+  font-size: 0.9em;
+  color: #666;
+  font-style: italic;
+}
+
+.players-status {
+  margin-top: 30px;
+  padding: 20px;
+  background: #f8f9fa;
+  border-radius: 12px;
+}
+
+.connection-info {
+  margin-bottom: 30px;
+  padding: 20px;
+  background: #e7f3ff;
+  border-radius: 12px;
+  border: 2px solid #007bff;
+}
+
+.connection-info h3 {
+  margin-bottom: 15px;
+  color: #007bff;
+}
+
+.url-display {
+  display: flex;
+  gap: 10px;
+}
+
+.url-display input {
+  flex: 1;
+  padding: 10px;
+  border: 2px solid #007bff;
+  border-radius: 8px;
+  font-size: 14px;
+  background: white;
+}
+
+.btn-small {
+  padding: 10px 20px;
+  width: auto;
+  min-width: 80px;
+}
+
+.player-status-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px;
+  margin: 5px 0;
+  background: white;
+  border-radius: 8px;
+}
+
+/* Mobile optimizations */
+@media (max-width: 600px) {
+  body {
+    padding: 10px;
+  }
+
+  .container {
+    padding: 20px;
+    border-radius: 15px;
+  }
+
+  h1 {
+    font-size: 1.5em;
+  }
+
+  h2 {
+    font-size: 1.3em;
+  }
+
+  .btn-vote, .btn-action {
+    width: 100%;
+    margin: 5px 0;
+  }
+
+  .target-list {
+    flex-direction: column;
+  }
+
+  .vote-bar-container {
+    height: 40px;
+  }
+
+  .vote-count {
+    font-size: 0.9em;
+  }
+}
+
+/* Touch-friendly buttons */
+@media (hover: none) {
+  .btn {
+    min-height: 44px;
+  }
+}
+

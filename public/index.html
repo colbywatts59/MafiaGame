@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mafia Game - Join</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="container">
+    <h1>🎭 Mafia Game</h1>
+    
+    <div id="join-section" class="section">
+      <h2>Join Game</h2>
+      <div class="form-group">
+        <label for="player-name">Your Name:</label>
+        <input type="text" id="player-name" placeholder="Enter your name" maxlength="20">
+      </div>
+      <button id="join-btn" class="btn btn-primary">Join Game</button>
+      <div id="join-status" class="status-message"></div>
+    </div>
+
+    <div id="lobby-wait-section" class="section" style="display: none;">
+      <h2>Waiting for game to start...</h2>
+      <div id="lobby-players"></div>
+    </div>
+
+    <div id="game-section" class="section" style="display: none;">
+      <div class="phase-indicator">
+        <h2 id="phase-title">Day 1</h2>
+        <div id="my-role" class="role-badge-large"></div>
+      </div>
+
+      <div id="day-phase" class="phase-content" style="display: none;">
+        <h3>Day Phase</h3>
+        <div id="day-summary-banner" class="day-summary-banner" style="display: none;"></div>
+        <div id="alive-players-list" class="players-list"></div>
+        <div id="vote-section">
+          <h4>Vote to Eliminate</h4>
+          <div id="vote-targets"></div>
+        </div>
+        <div id="vote-display" class="vote-display"></div>
+      </div>
+
+      <div id="night-phase" class="phase-content" style="display: none;">
+        <h3>Night Phase</h3>
+        <div id="night-action-section"></div>
+      </div>
+
+      <div id="summary-section" class="summary-section" style="display: none;">
+        <div class="summary-content">
+          <h2 id="summary-title">Day Summary</h2>
+          <div id="summary-message"></div>
+          <div id="summary-details"></div>
+        </div>
+      </div>
+
+      <div id="results-section" class="results-section" style="display: none;">
+        <h3>Results</h3>
+        <div id="results-content"></div>
+      </div>
+
+      <div id="dead-section" class="dead-section" style="display: none;">
+        <div class="dead-content">
+          <h2>💀 You Were Killed!</h2>
+          <p>You are no longer in the game. You can watch the rest of the game unfold, but you cannot vote or perform any actions.</p>
+          <div id="dead-role-info"></div>
+        </div>
+      </div>
+
+      <div id="game-over-section" class="game-over-section" style="display: none;">
+        <h2 id="winner-message"></h2>
+        <div id="final-roles"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="js/client.js"></script>
+</body>
+</html>
+
