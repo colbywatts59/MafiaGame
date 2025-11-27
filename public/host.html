@@ -37,6 +37,29 @@
         </div>
       </div>
       
+      <!-- Text-to-Speech Service Selection -->
+      <div class="role-config" style="margin: 20px 0; padding: 20px; background: rgba(0, 0, 0, 0.2); border-radius: 8px;">
+        <h3 style="margin-top: 0;">Voice Service</h3>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input type="radio" name="tts-service" id="tts-service-browser" value="browser" checked>
+            <span>Browser TTS (Free, Built-in)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input type="radio" name="tts-service" id="tts-service-elevenlabs" value="elevenlabs">
+            <span>ElevenLabs (Free tier: 10k chars/month)</span>
+          </label>
+        </div>
+        <div id="elevenlabs-status" style="margin-top: 15px; padding: 10px; border-radius: 4px; background: rgba(0, 0, 0, 0.2); display: none;">
+          <p id="elevenlabs-status-text" style="margin: 0; font-size: 0.9em; color: rgba(255, 255, 255, 0.7);">
+            <span id="elevenlabs-status-icon">⏳</span> <span id="elevenlabs-status-message">Checking ElevenLabs configuration...</span>
+          </p>
+          <p style="margin-top: 8px; font-size: 0.85em; color: rgba(255, 255, 255, 0.6);">
+            Configure your API key in the <code style="background: rgba(0,0,0,0.3); padding: 2px 4px; border-radius: 2px;">.env</code> file as <code style="background: rgba(0,0,0,0.3); padding: 2px 4px; border-radius: 2px;">ELEVENLABS_API_KEY</code>
+          </p>
+        </div>
+      </div>
+      
       <div id="role-config" class="role-config" style="display: none;">
         <h3>Role Configuration</h3>
         <div class="config-item">
@@ -100,6 +123,12 @@
 
     <div id="players-status" class="players-status"></div>
   </div>
+
+  <!-- Hidden audio element for night music -->
+  <audio id="night-music" loop>
+    <source src="night-music.mp3" type="audio/mpeg">
+    Your browser does not support the audio element.
+  </audio>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>

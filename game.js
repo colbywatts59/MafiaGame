@@ -158,6 +158,7 @@ class Game {
 
   startNight() {
     this.phase = 'night';
+    this.nightSubPhase = 'mafia'; // mafia, nurse, detective, complete
     this.nightActions = {};
     this.votes = {};
     this.mafiaVotes = {};
@@ -166,6 +167,14 @@ class Game {
     
     // Reset protection status
     this.players.forEach(p => p.protected = false);
+  }
+
+  getNightSubPhase() {
+    return this.nightSubPhase || 'mafia';
+  }
+
+  setNightSubPhase(subPhase) {
+    this.nightSubPhase = subPhase;
   }
 
   submitNightAction(socketId, action, targetId) {
@@ -294,18 +303,22 @@ class Game {
   }
 
   allNightActionsComplete() {
-    const alivePlayers = this.getAlivePlayers();
-    const playersWithActions = alivePlayers.filter(p => 
-      p.role === 'detective' || p.role === 'nurse'
-    );
-
-    // Check if all non-mafia players with actions have submitted
-    const nonMafiaComplete = playersWithActions.every(p => this.nightActions[p.socketId]);
+    // Check if current sub-phase is complete
+    const subPhase = this.getNightSubPhase();
     
-    // Check if all mafia votes are complete
-    const mafiaComplete = this.allMafiaVotesComplete();
-
-    return nonMafiaComplete && mafiaComplete;
+    if (subPhase === 'mafia') {
+      return this.allMafiaVotesComplete();
+    } else if (subPhase === 'nurse') {
+      const aliveNurses = this.getAlivePlayers().filter(p => p.role === 'nurse');
+      if (aliveNurses.length === 0) return true; // No nurse, skip
+      return aliveNurses.every(nurse => this.nightActions[nurse.socketId]);
+    } else if (subPhase === 'detective') {
+      const aliveDetectives = this.getAlivePlayers().filter(p => p.role === 'detective');
+      if (aliveDetectives.length === 0) return true; // No detective, skip
+      return aliveDetectives.every(detective => this.nightActions[detective.socketId]);
+    }
+    
+    return false;
   }
 
   resolveNight() {

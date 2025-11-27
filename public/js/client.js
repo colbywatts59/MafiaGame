@@ -397,10 +397,14 @@ socket.on('night-started', (data) => {
   
   gameState.phase = 'night';
   gameState.dayNumber = data.dayNumber;
+  gameState.nightSubPhase = null;
   
   dayPhase.style.display = 'none';
   nightPhase.style.display = 'block';
   resultsSection.style.display = 'none';
+  
+  // Show blank screen initially (will be updated when action is required)
+  nightActionSection.innerHTML = '<div class="blank-screen"><p>Close your eyes and wait...</p></div>';
   
   // Clear any previous detective results
   const detectiveResult = nightActionSection.querySelector('.detective-result-message');
@@ -411,8 +415,53 @@ socket.on('night-started', (data) => {
   updateGameDisplay();
 });
 
+socket.on('night-announcement', (data) => {
+  // Store current sub-phase
+  gameState.nightSubPhase = data.subPhase;
+  
+  // Speak the announcement
+  speakText(data.message);
+  
+  // If not the active role, show blank screen
+  if (data.subPhase === 'mafia' && gameState.myRole !== 'mafia') {
+    nightActionSection.innerHTML = '<div class="blank-screen"><p>Close your eyes and wait...</p></div>';
+  } else if (data.subPhase === 'nurse' && gameState.myRole !== 'nurse') {
+    nightActionSection.innerHTML = '<div class="blank-screen"><p>Close your eyes and wait...</p></div>';
+  } else if (data.subPhase === 'detective' && gameState.myRole !== 'detective') {
+    nightActionSection.innerHTML = '<div class="blank-screen"><p>Close your eyes and wait...</p></div>';
+  } else if (data.subPhase === 'complete') {
+    // Everyone opens eyes - show blank until story
+    nightActionSection.innerHTML = '<div class="blank-screen"><p>Everyone open your eyes...</p></div>';
+  }
+});
+
+socket.on('night-music-start', () => {
+  // Start playing night music
+  const music = document.getElementById('night-music');
+  if (music) {
+    music.play().catch(err => {
+      console.warn('Could not play music:', err);
+    });
+  }
+});
+
+socket.on('night-music-stop', () => {
+  // Stop playing night music
+  const music = document.getElementById('night-music');
+  if (music) {
+    music.pause();
+    music.currentTime = 0;
+  }
+});
+
 socket.on('night-action-required', (data) => {
-  showNightAction(data.role, data.availableTargets);
+  // Only show action if it's for this player's role and current sub-phase
+  if (data.role === gameState.myRole && data.subPhase === gameState.nightSubPhase) {
+    showNightAction(data.role, data.availableTargets);
+  } else {
+    // Show blank screen
+    nightActionSection.innerHTML = '<div class="blank-screen"><p>Close your eyes and wait...</p></div>';
+  }
 });
 
 socket.on('action-submitted', (data) => {
@@ -606,7 +655,7 @@ socket.on('night-summary', (data) => {
   }
   
   // Text-to-speech only on host, not on players
-  // readStory(data.story);
+  //readStory(data.story);
 });
 
 // Text-to-speech function
@@ -681,6 +730,14 @@ socket.on('game-over', (data) => {
   
   // Show all players' roles
   showFinalRoles(data.players || gameState.players, data.civilianGuesses || []);
+});
+
+socket.on('tts-service-updated', (data) => {
+  // Update TTS service preference from host
+  // If ElevenLabs is selected but not available, fall back to browser
+  const service = data.service === 'elevenlabs' && !data.available ? 'browser' : data.service;
+  localStorage.setItem('ttsService', service);
+  console.log('TTS service updated to:', service, data.available ? '(ElevenLabs available)' : '(Browser fallback)');
 });
 
 socket.on('error', (data) => {
@@ -841,6 +898,109 @@ function updateVoteTargets() {
 let myMafiaVote = null;
 let mafiaVotesSubmitted = {};
 
+// Get TTS service preference (from host's localStorage or default to browser)
+function getTtsService() {
+  // Try to get from localStorage (set by host)
+  return localStorage.getItem('ttsService') || 'browser';
+}
+
+// Speak text using ElevenLabs (via server proxy)
+async function speakTextWithElevenLabs(text) {
+  try {
+    const response = await fetch('/api/tts/elevenlabs', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ text: text })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      console.error('ElevenLabs API error:', response.status, errorData);
+      // Fallback to browser TTS
+      speakTextWithBrowser(text);
+      return;
+    }
+
+    // Get audio blob and play it
+    const audioBlob = await response.blob();
+    const audioUrl = URL.createObjectURL(audioBlob);
+    const audio = new Audio(audioUrl);
+    
+    audio.play().catch(err => {
+      console.error('Error playing ElevenLabs audio:', err);
+      speakTextWithBrowser(text);
+    });
+    
+    // Clean up URL when done
+    audio.onended = () => {
+      URL.revokeObjectURL(audioUrl);
+    };
+  } catch (error) {
+    console.error('Error with ElevenLabs TTS:', error);
+    // Fallback to browser TTS
+    speakTextWithBrowser(text);
+  }
+}
+
+// Speak text using browser TTS
+function speakTextWithBrowser(text) {
+  if (!('speechSynthesis' in window)) {
+    console.warn('Speech synthesis not supported');
+    return;
+  }
+  
+  // Cancel any ongoing speech
+  window.speechSynthesis.cancel();
+  
+  const startSpeaking = () => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.85;
+    utterance.pitch = 1.0;
+    utterance.volume = 1.0;
+    
+    // Try to use a natural voice
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice = 
+      voices.find(voice => voice.name.includes('Samantha') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.name.includes('Karen') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.name.includes('Victoria') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.name.includes('Alex') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.lang.startsWith('en'));
+    
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+    }
+    
+    window.speechSynthesis.speak(utterance);
+  };
+  
+  // Wait for voices to load if needed
+  const voices = window.speechSynthesis.getVoices();
+  if (voices.length === 0) {
+    window.speechSynthesis.onvoiceschanged = () => {
+      startSpeaking();
+    };
+    setTimeout(() => {
+      startSpeaking();
+    }, 1000);
+  } else {
+    startSpeaking();
+  }
+}
+
+// Main speak function that routes to the appropriate service
+function speakText(text) {
+  const ttsService = getTtsService();
+  
+  if (ttsService === 'elevenlabs') {
+    speakTextWithElevenLabs(text);
+  } else {
+    speakTextWithBrowser(text);
+  }
+}
+
 function showNightAction(role, targets) {
   if (!gameState.alive) {
     nightActionSection.innerHTML = '<p>You are dead and cannot perform actions.</p>';
@@ -858,8 +1018,6 @@ function showNightAction(role, targets) {
     actionText = 'Choose someone to investigate:';
   } else if (role === 'nurse') {
     actionText = 'Choose someone to protect:';
-  } else if (role === 'civilian') {
-    actionText = 'Who do you think the special roles are?';
   }
   
   const title = document.createElement('h4');
@@ -995,107 +1153,7 @@ function showNightAction(role, targets) {
     return;
   }
   
-  // For civilians, show sequential poll interface
-  if (role === 'civilian') {
-    let myGuesses = {
-      mafia: null,
-      detective: null,
-      nurse: null
-    };
-    
-    let currentStep = 0;
-    const steps = ['mafia', 'detective', 'nurse'];
-    
-    const pollContainer = document.createElement('div');
-    pollContainer.className = 'civilian-poll';
-    pollContainer.id = 'civilian-poll-container';
-    
-    const showStep = (stepIndex) => {
-      if (stepIndex >= steps.length) {
-        // All steps complete, submit all guesses
-        socket.emit('night-action', {
-          civilianGuess: {
-            mafiaGuess: myGuesses.mafia,
-            detectiveGuess: myGuesses.detective,
-            nurseGuess: myGuesses.nurse
-          }
-        });
-        
-        pollContainer.innerHTML = '<p class="status-message success">All guesses submitted! Waiting for other players...</p>';
-        return;
-      }
-      
-      const roleType = steps[stepIndex];
-      pollContainer.innerHTML = '';
-      
-      const section = document.createElement('div');
-      section.className = `poll-section poll-${roleType}`;
-      section.style.cssText = 'padding: 20px; background: rgba(0, 0, 0, 0.1); border-radius: 8px;';
-      
-      const sectionTitle = document.createElement('h4');
-      sectionTitle.textContent = `Who do you think is the ${roleType}?`;
-      sectionTitle.style.cssText = 'margin-top: 0; margin-bottom: 15px; color: #ffc107;';
-      section.appendChild(sectionTitle);
-      
-      const progressText = document.createElement('p');
-      progressText.textContent = `Step ${stepIndex + 1} of ${steps.length}`;
-      progressText.style.cssText = 'color: rgba(255, 255, 255, 0.7); margin-bottom: 15px;';
-      section.appendChild(progressText);
-      
-      const targetsDiv = document.createElement('div');
-      targetsDiv.className = 'target-list';
-      targetsDiv.style.cssText = 'display: flex; flex-wrap: wrap; gap: 10px;';
-      
-      targets.forEach(target => {
-        const btn = document.createElement('button');
-        btn.className = 'btn btn-action';
-        btn.textContent = target.name;
-        btn.style.cssText = 'min-width: 120px; padding: 12px 20px;';
-        
-        btn.addEventListener('click', () => {
-          // Store the guess
-          myGuesses[roleType] = target.id;
-          
-          // Update button states
-          targetsDiv.querySelectorAll('.btn-action').forEach(b => {
-            b.classList.remove('voted');
-            b.disabled = false;
-          });
-          btn.classList.add('voted');
-          btn.disabled = true;
-          
-          // Show confirmation and move to next step after a brief delay
-          const confirmMsg = document.createElement('p');
-          confirmMsg.className = 'status-message success';
-          confirmMsg.textContent = `Selected: ${target.name}`;
-          confirmMsg.style.cssText = 'margin-top: 15px;';
-          section.appendChild(confirmMsg);
-          
-          // Disable all buttons
-          targetsDiv.querySelectorAll('.btn-action').forEach(b => {
-            b.disabled = true;
-          });
-          
-          // Move to next step after 1 second
-          setTimeout(() => {
-            currentStep = stepIndex + 1;
-            showStep(currentStep);
-          }, 1000);
-        });
-        
-        targetsDiv.appendChild(btn);
-      });
-      
-      section.appendChild(targetsDiv);
-      pollContainer.appendChild(section);
-    };
-    
-    // Start with the first step
-    showStep(0);
-    
-    nightActionSection.appendChild(pollContainer);
-    return;
-  }
+  // Civilians have no actions during night - removed
   
   // For non-mafia roles, use standard interface
   const targetsDiv = document.createElement('div');
@@ -1106,6 +1164,14 @@ function showNightAction(role, targets) {
     btn.className = 'btn btn-action';
     btn.textContent = target.name;
     btn.addEventListener('click', () => {
+      // Double-check we're in night phase
+      if (gameState.phase !== 'night') {
+        console.error('Attempted night action but phase is:', gameState.phase);
+        alert('Error: Not in night phase. Current phase: ' + gameState.phase);
+        return;
+      }
+      
+      console.log(`Submitting night action: role=${role}, targetId=${target.id}`);
       socket.emit('night-action', {
         action: role,
         targetId: target.id

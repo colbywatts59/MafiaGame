@@ -18,6 +18,9 @@ const PORT = process.env.PORT || 3000;
 // Serve static files from public directory
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Parse JSON bodies
+app.use(express.json());
+
 // Routes
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -25,6 +28,60 @@ app.get('/', (req, res) => {
 
 app.get('/host', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'host.html'));
+});
+
+// ElevenLabs TTS proxy endpoint (keeps API key server-side)
+app.post('/api/tts/elevenlabs', async (req, res) => {
+  const { text } = req.body;
+  const apiKey = process.env.ELEVENLABS_API_KEY;
+  
+  if (!apiKey) {
+    return res.status(500).json({ error: 'ElevenLabs API key not configured' });
+  }
+  
+  if (!text) {
+    return res.status(400).json({ error: 'Text is required' });
+  }
+  
+  try {
+    // Use a good default voice (Rachel is a popular free voice)
+    const voiceId = '21m00Tcm4TlvDq8ikWAM'; // Rachel - a good default voice
+    
+    const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'audio/mpeg',
+        'Content-Type': 'application/json',
+        'xi-api-key': apiKey
+      },
+      body: JSON.stringify({
+        text: text,
+        model_id: 'eleven_turbo_v2_5', // Updated model available on free tier
+        voice_settings: {
+          stability: 0.5,
+          similarity_boost: 0.75
+        }
+      })
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      console.error('ElevenLabs API error:', response.status, errorData);
+      return res.status(response.status).json({ error: 'ElevenLabs API error', details: errorData });
+    }
+    
+    // Get the audio buffer and send it to the client
+    const buffer = await response.buffer();
+    
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Disposition', 'inline; filename="speech.mp3"');
+    res.setHeader('Content-Length', buffer.length);
+    
+    res.send(buffer);
+  } catch (error) {
+    console.error('Error proxying ElevenLabs TTS:', error);
+    res.status(500).json({ error: 'Internal server error', message: error.message });
+  }
 });
 
 // Get local IP address
@@ -133,6 +190,22 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Host sets TTS service preference
+  socket.on('set-tts-service', (data) => {
+    const { service } = data;
+    if (service === 'browser' || service === 'elevenlabs') {
+      // Check if ElevenLabs is available (API key configured)
+      const elevenlabsAvailable = !!process.env.ELEVENLABS_API_KEY;
+      
+      // Broadcast to all clients (no API key needed - it's server-side)
+      io.emit('tts-service-updated', { 
+        service: service === 'elevenlabs' && !elevenlabsAvailable ? 'browser' : service,
+        available: elevenlabsAvailable
+      });
+      console.log('TTS service set to:', service, elevenlabsAvailable ? '(ElevenLabs available)' : '(ElevenLabs not configured, using browser)');
+    }
+  });
+
   // Host starts game
   socket.on('start-game', (roleConfig) => {
     if (!game || game.phase !== 'lobby') {
@@ -154,6 +227,219 @@ io.on('connection', (socket) => {
     });
   });
 
+  // Function to start next night sub-phase
+  function startNightSubPhase(subPhase) {
+    game.setNightSubPhase(subPhase);
+    
+    if (subPhase === 'mafia') {
+      // Announce: "Mafia open your eyes and vote on who to kill"
+      io.emit('night-announcement', {
+        message: 'Mafia open your eyes and vote on who to kill',
+        subPhase: 'mafia'
+      });
+      
+      // Start music
+      io.emit('night-music-start');
+      
+      // Send actions only to mafia
+      const aliveMafia = game.getAlivePlayers().filter(p => p.role === 'mafia');
+      if (aliveMafia.length > 0) {
+        aliveMafia.forEach(mafia => {
+          const availableTargets = game.getAlivePlayers()
+            .filter(p => p.socketId !== mafia.socketId)
+            .map(p => ({ id: p.socketId, name: p.name }));
+          
+          io.to(mafia.socketId).emit('night-action-required', {
+            role: 'mafia',
+            availableTargets: availableTargets,
+            subPhase: 'mafia'
+          });
+        });
+      } else {
+        // No mafia alive, skip to next phase
+        setTimeout(() => startNightSubPhase('nurse'), 2000);
+      }
+    } else if (subPhase === 'nurse') {
+      // Announce: "Mafia close your eyes. Nurse open your eyes and pick someone to save"
+      io.emit('night-announcement', {
+        message: 'Mafia close your eyes. Nurse open your eyes and pick someone to save',
+        subPhase: 'nurse'
+      });
+      
+      // Send actions only to nurse
+      const aliveNurses = game.getAlivePlayers().filter(p => p.role === 'nurse');
+      if (aliveNurses.length > 0) {
+        aliveNurses.forEach(nurse => {
+          const availableTargets = game.getAlivePlayers()
+            .map(p => ({ id: p.socketId, name: p.name }));
+          
+          io.to(nurse.socketId).emit('night-action-required', {
+            role: 'nurse',
+            availableTargets: availableTargets,
+            subPhase: 'nurse'
+          });
+        });
+      } else {
+        // No nurse alive, skip to next phase
+        setTimeout(() => startNightSubPhase('detective'), 2000);
+      }
+    } else if (subPhase === 'detective') {
+      // Announce: "Nurse close your eyes. Detective open your eyes and pick someone to investigate"
+      io.emit('night-announcement', {
+        message: 'Nurse close your eyes. Detective open your eyes and pick someone to investigate',
+        subPhase: 'detective'
+      });
+      
+      // Send actions only to detective
+      const aliveDetectives = game.getAlivePlayers().filter(p => p.role === 'detective');
+      if (aliveDetectives.length > 0) {
+        aliveDetectives.forEach(detective => {
+          const availableTargets = game.getAlivePlayers()
+            .filter(p => p.socketId !== detective.socketId)
+            .map(p => ({ id: p.socketId, name: p.name }));
+          
+          io.to(detective.socketId).emit('night-action-required', {
+            role: 'detective',
+            availableTargets: availableTargets,
+            subPhase: 'detective'
+          });
+        });
+      } else {
+        // No detective alive, complete night
+        setTimeout(() => completeNightPhase(), 2000);
+      }
+    }
+  }
+
+  // Function to complete night phase
+  function completeNightPhase() {
+    // Stop music
+    io.emit('night-music-stop');
+    
+    // Announce: "Everyone open your eyes"
+    io.emit('night-announcement', {
+      message: 'Everyone open your eyes',
+      subPhase: 'complete'
+    });
+    
+    // Wait a moment for announcement, then resolve night
+    setTimeout(() => {
+      const results = game.resolveNight();
+      console.log('Night resolution results:', results);
+      console.log('Players after night:', game.getPlayers().map(p => ({ name: p.name, alive: p.alive, role: p.role })));
+      
+      // Update player list after night resolution
+      io.emit('lobby-update', { players: game.getPlayers() });
+      
+      // Generate story
+      generateNightStory(results, game).then(story => {
+        // Send night summary with story
+        io.emit('night-summary', {
+          results: results,
+          story: story,
+          aliveCount: game.getAlivePlayers().length
+        });
+        
+        // Wait for host to signal that speech is complete
+        let dayStarted = false;
+        waitingForSpeech = true;
+        
+        const startDayPhase = () => {
+          if (dayStarted) return;
+          dayStarted = true;
+          waitingForSpeech = false;
+          speechCompleteHandler = null;
+          
+          game.startDay();
+          
+          // Check win conditions
+          const winCheck = game.checkWinConditions();
+          if (winCheck.gameOver) {
+            winCheck.players = game.getPlayers().map(p => ({
+              id: p.socketId,
+              name: p.name,
+              role: p.role,
+              alive: p.alive
+            }));
+            winCheck.civilianGuesses = game.getCivilianGuessesHistory();
+            io.emit('game-over', winCheck);
+          } else {
+            const lastElimination = results.killed ? 
+              `${results.killed.name} was killed. ${game.getAlivePlayers().length} players remain.` :
+              `${game.getAlivePlayers().length} players remain.`;
+            
+            io.emit('day-started', {
+              phase: game.phase,
+              dayNumber: game.dayNumber,
+              alivePlayers: game.getAlivePlayers().map(p => ({ id: p.socketId, name: p.name })),
+              lastElimination: lastElimination
+            });
+          }
+        };
+        
+        speechCompleteHandler = startDayPhase;
+        
+        setTimeout(() => {
+          if (waitingForSpeech) {
+            console.log('Fallback timeout triggered (60s) - starting day phase');
+            startDayPhase();
+          }
+        }, 60000);
+      }).catch(err => {
+        console.error('Error generating story:', err);
+        const fallbackStory = generateFallbackStory(results);
+        io.emit('night-summary', {
+          results: results,
+          story: fallbackStory,
+          aliveCount: game.getAlivePlayers().length
+        });
+        
+        let dayStarted = false;
+        waitingForSpeech = true;
+        
+        const startDayPhase = () => {
+          if (dayStarted) return;
+          dayStarted = true;
+          waitingForSpeech = false;
+          speechCompleteHandler = null;
+          
+          game.startDay();
+          const winCheck = game.checkWinConditions();
+          if (winCheck.gameOver) {
+            winCheck.players = game.getPlayers().map(p => ({
+              id: p.socketId,
+              name: p.name,
+              role: p.role,
+              alive: p.alive
+            }));
+            winCheck.civilianGuesses = game.getCivilianGuessesHistory();
+            io.emit('game-over', winCheck);
+          } else {
+            const lastElimination = results.killed ? 
+              `${results.killed.name} was killed. ${game.getAlivePlayers().length} players remain.` :
+              `${game.getAlivePlayers().length} players remain.`;
+            
+            io.emit('day-started', {
+              phase: game.phase,
+              dayNumber: game.dayNumber,
+              alivePlayers: game.getAlivePlayers().map(p => ({ id: p.socketId, name: p.name })),
+              lastElimination: lastElimination
+            });
+          }
+        };
+        
+        speechCompleteHandler = startDayPhase;
+        
+        setTimeout(() => {
+          if (waitingForSpeech) {
+            console.log('Fallback timeout triggered (fallback story) - starting day phase');
+            startDayPhase();
+          }
+        }, 60000);
+      });
+    }, 2000);
+  }
+
   // Host triggers night phase
   socket.on('trigger-night', () => {
     if (!game || game.phase !== 'day') {
@@ -167,29 +453,22 @@ io.on('connection', (socket) => {
       dayNumber: game.dayNumber
     });
 
-    // Send role-specific actions to players
-    game.players.forEach(player => {
-      const socketId = player.socketId;
-      if (player.alive && player.role !== 'civilian') {
-        // Nurse can protect themselves, others cannot target themselves
-        const availableTargets = player.role === 'nurse' 
-          ? game.getAlivePlayers().map(p => ({ id: p.socketId, name: p.name }))
-          : game.getAlivePlayers()
-              .filter(p => p.socketId !== socketId)
-              .map(p => ({ id: p.socketId, name: p.name }));
-        
-        io.to(socketId).emit('night-action-required', {
-          role: player.role,
-          availableTargets: availableTargets
-        });
-      }
-    });
+    // Start with mafia phase
+    setTimeout(() => {
+      startNightSubPhase('mafia');
+    }, 1000);
   });
 
   // Player submits night action
   socket.on('night-action', (data) => {
-    if (!game || game.phase !== 'night') {
-      socket.emit('error', { message: 'Not in night phase' });
+    if (!game) {
+      socket.emit('error', { message: 'Game not found' });
+      return;
+    }
+    
+    if (game.phase !== 'night') {
+      console.error(`Night action received but game phase is ${game.phase}, not 'night'`);
+      socket.emit('error', { message: `Not in night phase (current phase: ${game.phase})` });
       return;
     }
 
@@ -209,6 +488,14 @@ io.on('connection', (socket) => {
         game.submitMafiaVote(socket.id, data.targetId);
         game.finalizeMafiaVote(socket.id); // Auto-finalize for single mafia
         socket.emit('action-submitted', { success: true });
+        
+        // Single mafia completes immediately, move to next phase
+        if (game.allNightActionsComplete()) {
+          setTimeout(() => {
+            startNightSubPhase('nurse');
+          }, 1000);
+        }
+        return;
       } else if (data.vote) {
         // Multiple mafia - voting system
         game.submitMafiaVote(socket.id, data.targetId);
@@ -243,134 +530,14 @@ io.on('connection', (socket) => {
           });
           socket.emit('mafia-vote-finalized', { success: true });
           
-          // Check if all night actions are complete after mafia vote is finalized
+          // Check if mafia phase is complete
           if (game.allNightActionsComplete()) {
-            // Prevent duplicate night resolution
-            if (waitingForSpeech) {
-              console.log('Night resolution already in progress, skipping duplicate');
-              return;
-            }
-            
-            const results = game.resolveNight();
-            console.log('Night resolution results (from mafia vote):', results);
-            console.log('Players after night:', game.getPlayers().map(p => ({ name: p.name, alive: p.alive, role: p.role })));
-            
-            // Update player list after night resolution
-            io.emit('lobby-update', { players: game.getPlayers() });
-            
-            // Generate story with Ollama
-            generateNightStory(results, game).then(story => {
-              // Send night summary with story
-              io.emit('night-summary', {
-                results: results,
-                story: story,
-                aliveCount: game.getAlivePlayers().length
-              });
-              
-              // Wait for host to signal that speech is complete
-              // Also set a maximum timeout as fallback (60 seconds)
-              let dayStarted = false;
-              waitingForSpeech = true;
-              
-              const startDayPhase = () => {
-                if (dayStarted) return;
-                dayStarted = true;
-                waitingForSpeech = false;
-                speechCompleteHandler = null;
-                
-                game.startDay();
-                
-                // Check win conditions
-                const winCheck = game.checkWinConditions();
-                if (winCheck.gameOver) {
-                  // Include all players with their roles
-                  winCheck.players = game.getPlayers().map(p => ({
-                    id: p.socketId,
-                    name: p.name,
-                    role: p.role,
-                    alive: p.alive
-                  }));
-                  // Include civilian guesses history
-                  winCheck.civilianGuesses = game.getCivilianGuessesHistory();
-                  io.emit('game-over', winCheck);
-                } else {
-                  // Send last elimination info for display on voting screen
-                  const lastElimination = results.killed ? 
-                    `${results.killed.name} was killed. ${game.getAlivePlayers().length} players remain.` :
-                    `${game.getAlivePlayers().length} players remain.`;
-                  
-                  io.emit('day-started', {
-                    phase: game.phase,
-                    dayNumber: game.dayNumber,
-                    alivePlayers: game.getAlivePlayers().map(p => ({ id: p.socketId, name: p.name })),
-                    lastElimination: lastElimination
-                  });
-                }
-              };
-              
-              speechCompleteHandler = startDayPhase;
-              
-              setTimeout(() => {
-                if (waitingForSpeech) {
-                  console.log('Fallback timeout triggered (60s) - starting day phase');
-                  startDayPhase();
-                }
-              }, 60000); // Fallback timeout
-            }).catch(err => {
-              console.error('Error generating story:', err);
-              const fallbackStory = generateFallbackStory(results);
-              io.emit('night-summary', {
-                results: results,
-                story: fallbackStory,
-                aliveCount: game.getAlivePlayers().length
-              });
-              
-              let dayStarted = false;
-              waitingForSpeech = true;
-              
-              const startDayPhase = () => {
-                if (dayStarted) return;
-                dayStarted = true;
-                waitingForSpeech = false;
-                speechCompleteHandler = null;
-                
-                game.startDay();
-                const winCheck = game.checkWinConditions();
-                if (winCheck.gameOver) {
-                  // Include all players with their roles
-                  winCheck.players = game.getPlayers().map(p => ({
-                    id: p.socketId,
-                    name: p.name,
-                    role: p.role,
-                    alive: p.alive
-                  }));
-                  // Include civilian guesses history
-                  winCheck.civilianGuesses = game.getCivilianGuessesHistory();
-                  io.emit('game-over', winCheck);
-                } else {
-                  const lastElimination = results.killed ? 
-                    `${results.killed.name} was killed. ${game.getAlivePlayers().length} players remain.` :
-                    `${game.getAlivePlayers().length} players remain.`;
-                  
-                  io.emit('day-started', {
-                    phase: game.phase,
-                    dayNumber: game.dayNumber,
-                    alivePlayers: game.getAlivePlayers().map(p => ({ id: p.socketId, name: p.name })),
-                    lastElimination: lastElimination
-                  });
-                }
-              };
-              
-              speechCompleteHandler = startDayPhase;
-              
-              setTimeout(() => {
-                if (waitingForSpeech) {
-                  console.log('Fallback timeout triggered (fallback story) - starting day phase');
-                  startDayPhase();
-                }
-              }, 60000);
-            });
+            // Move to nurse phase
+            setTimeout(() => {
+              startNightSubPhase('nurse');
+            }, 1000);
           }
+          return;
         } else {
           socket.emit('error', { message: 'You must vote before finalizing' });
         }
@@ -378,17 +545,37 @@ io.on('connection', (socket) => {
       return;
     }
 
-    // Handle civilian guesses
+    // Civilians have no actions during night - removed
     if (player.role === 'civilian') {
-      if (data.civilianGuess) {
-        const { mafiaGuess, detectiveGuess, nurseGuess } = data.civilianGuess;
-        if (game.submitCivilianGuess(socket.id, mafiaGuess, detectiveGuess, nurseGuess)) {
-          socket.emit('civilian-guess-submitted', { success: true });
-        } else {
-          socket.emit('error', { message: 'Failed to submit guess' });
-        }
-      }
-      return; // Civilians don't need to wait for night actions to complete
+      socket.emit('error', { message: 'Civilians have no actions during night' });
+      return;
+    }
+
+    // Check if player's role matches current sub-phase
+    const currentSubPhase = game.getNightSubPhase();
+    console.log(`Night action received from ${player.name} (${player.role}), current sub-phase: ${currentSubPhase}`);
+    
+    if (currentSubPhase === 'mafia' && player.role !== 'mafia') {
+      socket.emit('error', { message: 'Not your turn yet - waiting for mafia' });
+      return;
+    }
+    if (currentSubPhase === 'nurse' && player.role !== 'nurse') {
+      socket.emit('error', { message: 'Not your turn yet - waiting for nurse' });
+      return;
+    }
+    if (currentSubPhase === 'detective' && player.role !== 'detective') {
+      socket.emit('error', { message: 'Not your turn yet - waiting for detective' });
+      return;
+    }
+    
+    // Additional check: make sure we're actually in the right sub-phase
+    if (player.role === 'nurse' && currentSubPhase !== 'nurse') {
+      socket.emit('error', { message: `Nurse action received but current sub-phase is ${currentSubPhase}` });
+      return;
+    }
+    if (player.role === 'detective' && currentSubPhase !== 'detective') {
+      socket.emit('error', { message: `Detective action received but current sub-phase is ${currentSubPhase}` });
+      return;
     }
 
     // Non-mafia roles submit actions normally
@@ -408,141 +595,21 @@ io.on('connection', (socket) => {
       }
     }
 
-    // Check if all night actions are complete
+    // Check if current sub-phase is complete
     if (game.allNightActionsComplete()) {
-      // Prevent duplicate night resolution
-      if (waitingForSpeech) {
-        console.log('Night resolution already in progress, skipping duplicate');
-        return;
+      const currentSubPhase = game.getNightSubPhase();
+      
+      if (currentSubPhase === 'nurse') {
+        // Move to detective phase
+        setTimeout(() => {
+          startNightSubPhase('detective');
+        }, 1000);
+      } else if (currentSubPhase === 'detective') {
+        // Complete night phase - wait 10 seconds to give detective time to read results
+        setTimeout(() => {
+          completeNightPhase();
+        }, 10000); // 10 second delay for detective to read results
       }
-      
-      const results = game.resolveNight();
-      console.log('Night resolution results (from night-action):', results);
-      console.log('Players after night:', game.getPlayers().map(p => ({ name: p.name, alive: p.alive, role: p.role })));
-      
-      // Update player list after night resolution
-      io.emit('lobby-update', { players: game.getPlayers() });
-      
-      // Generate story with Ollama
-      generateNightStory(results, game).then(story => {
-        // Send night summary with story
-        io.emit('night-summary', {
-          results: results,
-          story: story,
-          aliveCount: game.getAlivePlayers().length
-        });
-        
-        // Wait for host to signal that speech is complete
-        // Also set a maximum timeout as fallback (60 seconds)
-        let dayStarted = false;
-        waitingForSpeech = true;
-        
-        const startDayPhase = () => {
-          if (dayStarted) return;
-          dayStarted = true;
-          waitingForSpeech = false;
-          speechCompleteHandler = null;
-          
-          game.startDay();
-          
-          // Check win conditions
-          const winCheck = game.checkWinConditions();
-          if (winCheck.gameOver) {
-            // Include all players with their roles
-            winCheck.players = game.getPlayers().map(p => ({
-              id: p.socketId,
-              name: p.name,
-              role: p.role,
-              alive: p.alive
-            }));
-            // Include civilian guesses history
-            winCheck.civilianGuesses = game.getCivilianGuessesHistory();
-            io.emit('game-over', winCheck);
-          } else {
-            // Send last elimination info for display on voting screen
-            const lastElimination = results.killed ? 
-              `${results.killed.name} was killed. ${game.getAlivePlayers().length} players remain.` :
-              `${game.getAlivePlayers().length} players remain.`;
-            
-            io.emit('day-started', {
-              phase: game.phase,
-              dayNumber: game.dayNumber,
-              alivePlayers: game.getAlivePlayers().map(p => ({ id: p.socketId, name: p.name })),
-              lastElimination: lastElimination
-            });
-          }
-        };
-        
-        // Store handler for cleanup
-        speechCompleteHandler = startDayPhase;
-        
-        // Fallback timeout (60 seconds max wait)
-        setTimeout(() => {
-          if (waitingForSpeech) {
-            console.log('Fallback timeout triggered - starting day phase');
-            startDayPhase();
-          }
-        }, 60000);
-      }).catch(err => {
-        console.error('Error generating story:', err);
-        // Fallback if Ollama fails
-        const fallbackStory = generateFallbackStory(results);
-        io.emit('night-summary', {
-          results: results,
-          story: fallbackStory,
-          aliveCount: game.getAlivePlayers().length
-        });
-        
-        // Wait for host to signal that speech is complete
-        // Also set a maximum timeout as fallback (60 seconds)
-        let dayStarted = false;
-        waitingForSpeech = true;
-        
-        const startDayPhase = () => {
-          if (dayStarted) return;
-          dayStarted = true;
-          waitingForSpeech = false;
-          speechCompleteHandler = null;
-          
-          game.startDay();
-          const winCheck = game.checkWinConditions();
-          if (winCheck.gameOver) {
-            // Include all players with their roles
-            winCheck.players = game.getPlayers().map(p => ({
-              id: p.socketId,
-              name: p.name,
-              role: p.role,
-              alive: p.alive
-            }));
-            // Include civilian guesses history
-            winCheck.civilianGuesses = game.getCivilianGuessesHistory();
-            io.emit('game-over', winCheck);
-          } else {
-            // Send last elimination info for display on voting screen
-            const lastElimination = results.killed ? 
-              `${results.killed.name} was killed. ${game.getAlivePlayers().length} players remain.` :
-              `${game.getAlivePlayers().length} players remain.`;
-            
-            io.emit('day-started', {
-              phase: game.phase,
-              dayNumber: game.dayNumber,
-              alivePlayers: game.getAlivePlayers().map(p => ({ id: p.socketId, name: p.name })),
-              lastElimination: lastElimination
-            });
-          }
-        };
-        
-        // Store handler for cleanup
-        speechCompleteHandler = startDayPhase;
-        
-        // Fallback timeout (60 seconds max wait)
-        setTimeout(() => {
-          if (waitingForSpeech) {
-            console.log('Fallback timeout triggered (fallback story) - starting day phase');
-            startDayPhase();
-          }
-        }, 60000);
-      });
     }
   });
 
@@ -603,10 +670,7 @@ io.on('connection', (socket) => {
 
     if (result.eliminated) {
       // Check win conditions after elimination
-      // Make sure we save any pending civilian guesses from the previous night
-      if (game.phase === 'day' && Object.keys(game.civilianGuesses || {}).length > 0) {
-        game.saveCivilianGuessesForNight();
-      }
+      // Note: Civilian guesses removed, so no need to save them
       
       const winCheck = game.checkWinConditions();
       if (winCheck.gameOver) {
@@ -640,36 +704,10 @@ io.on('connection', (socket) => {
             dayNumber: game.dayNumber
           });
 
-          // Send role-specific actions to players
-          const alivePlayers = game.getAlivePlayers();
-          game.players.forEach(player => {
-            const socketId = player.socketId;
-            if (player.alive) {
-              if (player.role !== 'civilian') {
-                // Nurse can protect themselves, others cannot target themselves
-                const availableTargets = player.role === 'nurse' 
-                  ? alivePlayers.map(p => ({ id: p.socketId, name: p.name }))
-                  : alivePlayers
-                      .filter(p => p.socketId !== socketId)
-                      .map(p => ({ id: p.socketId, name: p.name }));
-                
-                io.to(socketId).emit('night-action-required', {
-                  role: player.role,
-                  availableTargets: availableTargets
-                });
-              } else {
-                // Civilians get a poll to guess roles
-                const availableTargets = alivePlayers
-                  .filter(p => p.socketId !== socketId)
-                  .map(p => ({ id: p.socketId, name: p.name }));
-                
-                io.to(socketId).emit('night-action-required', {
-                  role: 'civilian',
-                  availableTargets: availableTargets
-                });
-              }
-            }
-          });
+          // Start with mafia phase (sequential)
+          setTimeout(() => {
+            startNightSubPhase('mafia');
+          }, 1000);
         }, 10000);
       }
     } else {
@@ -690,36 +728,10 @@ io.on('connection', (socket) => {
           dayNumber: game.dayNumber
         });
 
-        // Send role-specific actions to players
-        const alivePlayers = game.getAlivePlayers();
-        game.players.forEach(player => {
-          const socketId = player.socketId;
-          if (player.alive) {
-            if (player.role !== 'civilian') {
-              // Nurse can protect themselves, others cannot target themselves
-              const availableTargets = player.role === 'nurse' 
-                ? alivePlayers.map(p => ({ id: p.socketId, name: p.name }))
-                : alivePlayers
-                    .filter(p => p.socketId !== socketId)
-                    .map(p => ({ id: p.socketId, name: p.name }));
-              
-              io.to(socketId).emit('night-action-required', {
-                role: player.role,
-                availableTargets: availableTargets
-              });
-            } else {
-              // Civilians get a poll to guess roles
-              const availableTargets = alivePlayers
-                .filter(p => p.socketId !== socketId)
-                .map(p => ({ id: p.socketId, name: p.name }));
-              
-              io.to(socketId).emit('night-action-required', {
-                role: 'civilian',
-                availableTargets: availableTargets
-              });
-            }
-          }
-        });
+        // Start with mafia phase (sequential)
+        setTimeout(() => {
+          startNightSubPhase('mafia');
+        }, 1000);
       }, 3000);
     }
   });

@@ -234,15 +234,143 @@ socket.on('night-started', (data) => {
   
   gameState.phase = 'night';
   gameState.dayNumber = data.dayNumber;
+  gameState.nightSubPhase = null;
   
   dayControls.style.display = 'none';
   nightControls.style.display = 'block';
   resultsSection.style.display = 'none';
-  nightActionsStatus.innerHTML = '';
+  nightActionsStatus.innerHTML = '<p>Night phase starting...</p>';
   
   updateGameDisplay();
   updateNightStatus();
 });
+
+socket.on('night-announcement', (data) => {
+  gameState.nightSubPhase = data.subPhase;
+  nightStatus.textContent = data.message;
+  nightActionsStatus.innerHTML = `<p><strong>Current Phase:</strong> ${data.message}</p>`;
+  
+  // Speak the announcement on host side too
+  speakText(data.message);
+});
+
+socket.on('night-music-start', () => {
+  const music = document.getElementById('night-music');
+  if (music) {
+    music.play().catch(err => {
+      console.warn('Could not play music:', err);
+    });
+  }
+});
+
+socket.on('night-music-stop', () => {
+  const music = document.getElementById('night-music');
+  if (music) {
+    music.pause();
+    music.currentTime = 0;
+  }
+});
+
+// Text-to-speech function for host
+// Get TTS service preference
+function getTtsService() {
+  return localStorage.getItem('ttsService') || 'browser';
+}
+
+// Speak text using ElevenLabs (via server proxy)
+async function speakTextWithElevenLabs(text) {
+  try {
+    const response = await fetch('/api/tts/elevenlabs', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ text: text })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      console.error('ElevenLabs API error:', response.status, errorData);
+      // Fallback to browser TTS
+      speakTextWithBrowser(text);
+      return;
+    }
+
+    // Get audio blob and play it
+    const audioBlob = await response.blob();
+    const audioUrl = URL.createObjectURL(audioBlob);
+    const audio = new Audio(audioUrl);
+    
+    audio.play().catch(err => {
+      console.error('Error playing ElevenLabs audio:', err);
+      speakTextWithBrowser(text);
+    });
+    
+    // Clean up URL when done
+    audio.onended = () => {
+      URL.revokeObjectURL(audioUrl);
+    };
+  } catch (error) {
+    console.error('Error with ElevenLabs TTS:', error);
+    // Fallback to browser TTS
+    speakTextWithBrowser(text);
+  }
+}
+
+// Speak text using browser TTS
+function speakTextWithBrowser(text) {
+  if (!('speechSynthesis' in window)) {
+    console.warn('Speech synthesis not supported');
+    return;
+  }
+  
+  window.speechSynthesis.cancel();
+  
+  const startSpeaking = () => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.85;
+    utterance.pitch = 1.0;
+    utterance.volume = 1.0;
+    
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice = 
+      voices.find(voice => voice.name.includes('Samantha') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.name.includes('Karen') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.name.includes('Victoria') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.name.includes('Alex') && voice.lang.startsWith('en')) ||
+      voices.find(voice => voice.lang.startsWith('en'));
+    
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+    }
+    
+    window.speechSynthesis.speak(utterance);
+  };
+  
+  // Wait for voices to load if needed
+  const voices = window.speechSynthesis.getVoices();
+  if (voices.length === 0) {
+    window.speechSynthesis.onvoiceschanged = () => {
+      startSpeaking();
+    };
+    setTimeout(() => {
+      startSpeaking();
+    }, 1000);
+  } else {
+    startSpeaking();
+  }
+}
+
+// Main speak function that routes to the appropriate service
+function speakText(text) {
+  const ttsService = getTtsService();
+  
+  if (ttsService === 'elevenlabs') {
+    speakTextWithElevenLabs(text);
+  } else {
+    speakTextWithBrowser(text);
+  }
+}
 
 socket.on('night-results', (data) => {
   // Hide night controls
@@ -729,6 +857,77 @@ storyServiceRadios.forEach(radio => {
     }
   });
 });
+
+// TTS Service Selection
+const ttsServiceRadios = document.querySelectorAll('input[name="tts-service"]');
+const elevenlabsStatus = document.getElementById('elevenlabs-status');
+const elevenlabsStatusIcon = document.getElementById('elevenlabs-status-icon');
+const elevenlabsStatusMessage = document.getElementById('elevenlabs-status-message');
+
+// Check ElevenLabs availability
+function checkElevenLabsAvailability() {
+  fetch('/api/tts/elevenlabs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: 'test' })
+  })
+  .then(response => {
+    if (response.ok) {
+      elevenlabsStatusIcon.textContent = '✅';
+      elevenlabsStatusMessage.textContent = 'ElevenLabs is configured and available';
+      elevenlabsStatus.style.background = 'rgba(40, 167, 69, 0.2)';
+      return true;
+    } else {
+      throw new Error('Not configured');
+    }
+  })
+  .catch(error => {
+    elevenlabsStatusIcon.textContent = '❌';
+    elevenlabsStatusMessage.textContent = 'ElevenLabs API key not configured in .env file';
+    elevenlabsStatus.style.background = 'rgba(220, 53, 69, 0.2)';
+    return false;
+  });
+}
+
+// Function to broadcast TTS service to all clients
+function broadcastTtsService() {
+  const selectedService = document.querySelector('input[name="tts-service"]:checked')?.value || 'browser';
+  socket.emit('set-tts-service', { service: selectedService });
+}
+
+// Show/hide ElevenLabs status based on selection
+ttsServiceRadios.forEach(radio => {
+  radio.addEventListener('change', (e) => {
+    if (e.target.checked) {
+      const selectedService = e.target.value;
+      if (selectedService === 'elevenlabs') {
+        elevenlabsStatus.style.display = 'block';
+        checkElevenLabsAvailability();
+      } else {
+        elevenlabsStatus.style.display = 'none';
+      }
+      // Store in localStorage
+      localStorage.setItem('ttsService', selectedService);
+      // Broadcast to all clients
+      broadcastTtsService();
+    }
+  });
+});
+
+// Load saved TTS service preference
+const savedTtsService = localStorage.getItem('ttsService') || 'browser';
+if (savedTtsService === 'elevenlabs') {
+  document.getElementById('tts-service-elevenlabs').checked = true;
+  elevenlabsStatus.style.display = 'block';
+  checkElevenLabsAvailability();
+} else {
+  document.getElementById('tts-service-browser').checked = true;
+}
+
+// Broadcast TTS service on page load
+setTimeout(() => {
+  broadcastTtsService();
+}, 1000);
 
 endVoteBtn.addEventListener('click', () => {
   socket.emit('end-vote');
